@@ -1,0 +1,470 @@
+@import "tailwindcss";
+@plugin "tailwindcss-animate";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.night *));
+
+:root {
+  /* Bear Resort — warm brown / gold (aligned with religion / study-abroad-club) */
+  --dark: #202020;
+  --light: #eaeaea;
+  --dark-main: #6b4a1f;
+  --dark-secondary: #5a3a14;
+  --light-main: #f7ed9f;
+  --light-secondary: #e2d8b7;
+
+  --background: #eaeaea;
+  --foreground: #202020;
+  --card: #ffffff;
+  --card-foreground: #202020;
+  --popover: #ffffff;
+  --popover-foreground: #202020;
+  --primary: #6b4a1f;
+  --primary-deep: #5a3a14;
+  --primary-foreground: #fff8e8;
+  --secondary: #f7ed9f;
+  --secondary-deep: #e2d8b7;
+  --secondary-foreground: #5a3a14;
+  --muted: #ebe4d4;
+  --muted-foreground: #5c4a32;
+  --accent: #f3e9c8;
+  --accent-foreground: #6b4a1f;
+  --destructive: #b01212;
+  --border: color-mix(in oklab, #6b4a1f 18%, transparent);
+  --input: color-mix(in oklab, #6b4a1f 22%, transparent);
+  --ring: #f7ed9f;
+  --radius: 0.75rem;
+
+  --font-display: "Fraunces", "Songti SC", "Noto Serif SC", serif;
+  --font-sans: "IBM Plex Sans", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-serif: "Noto Serif SC", "Songti SC", serif;
+}
+
+.night {
+  --background: #202020;
+  --foreground: #eaeaea;
+  --card: #000000;
+  --card-foreground: #eaeaea;
+  --popover: #111111;
+  --popover-foreground: #eaeaea;
+  --primary: #f7ed9f;
+  --primary-deep: #e2d8b7;
+  --primary-foreground: #3a2810;
+  --secondary: #6b4a1f;
+  --secondary-deep: #5a3a14;
+  --secondary-foreground: #fff8e8;
+  --muted: #2a2a2a;
+  --muted-foreground: #e2d8b7;
+  --accent: #5a3a14;
+  --accent-foreground: #fff8e8;
+  --destructive: #ef4444;
+  --border: color-mix(in oklab, #f7ed9f 22%, transparent);
+  --input: color-mix(in oklab, #f7ed9f 28%, transparent);
+  --ring: #f7ed9f;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-serif: var(--font-serif);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply min-h-svh bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+  }
+
+  a {
+    @apply text-primary hover:underline;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-serif {
+    font-family: var(--font-serif);
+  }
+
+  .glass-nav {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--dark-main) 93%, transparent),
+      color-mix(in oklab, var(--dark-secondary) 90%, transparent)
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+      0 8px 24px rgba(0, 0, 0, 0.18);
+    backdrop-filter: blur(10px);
+  }
+
+  .chrome-light {
+    border-color: color-mix(in oklab, #5a3a14 12%, transparent);
+    background: linear-gradient(to bottom, #f7ed9f, #e2d8b7);
+    color: #5a3a14;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      0 2px 8px rgba(0, 0, 0, 0.12);
+  }
+
+  .chrome-light:hover {
+    filter: brightness(0.98);
+  }
+}
+
+.fade-in {
+  animation: fadeIn 0.8s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Artistic go board: stones centered on line intersections */
+.go-stone-backdrop {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.55;
+}
+
+.go-stone-backdrop--page {
+  opacity: 0.4;
+  position: fixed;
+  inset: 3.5rem 0 0;
+  z-index: 0;
+}
+
+.go-stone-backdrop--page .go-stone-backdrop__board {
+  top: 42%;
+  right: max(-4rem, -8%);
+  width: min(72vw, 34rem);
+  rotate: -8deg;
+  scale: 1.05;
+  opacity: 0.9;
+}
+
+.go-stone-backdrop__board {
+  --go-lines: 9;
+  --go-pad: 8%;
+  position: absolute;
+  top: 50%;
+  right: -6%;
+  width: min(118%, 22rem);
+  aspect-ratio: 1;
+  height: auto;
+  translate: 0 -50%;
+  border-radius: 0.65rem;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--secondary-deep) 70%, #d4c49a),
+    color-mix(in oklab, var(--secondary) 55%, #cbb98a)
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary-deep) 18%, transparent);
+  rotate: -5deg;
+  scale: 1.12;
+}
+
+.go-stone-backdrop__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.go-stone-backdrop__lines line {
+  stroke: color-mix(in oklab, var(--primary-deep) 60%, transparent);
+  stroke-width: 0.55;
+}
+
+.go-stone-backdrop__stone {
+  --gx: 0;
+  --gy: 0;
+  /* ~92% of one grid step (based on board width) */
+  --stone: calc((100% - 2 * var(--go-pad)) / (var(--go-lines) - 1) * 0.92);
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--go-pad) + (100% - 2 * var(--go-pad)) * var(--gx));
+  top: calc(var(--go-pad) + (100% - 2 * var(--go-pad)) * var(--gy));
+  width: var(--stone);
+  aspect-ratio: 1;
+  height: auto;
+  translate: -50% -50%;
+  border-radius: 9999px;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.35),
+    0 2px 4px rgba(0, 0, 0, 0.28);
+}
+
+.go-stone-backdrop__stone--black {
+  background: radial-gradient(circle at 32% 28%, #555, #1a1a1a 55%, #000);
+}
+
+.go-stone-backdrop__stone--white {
+  background: radial-gradient(circle at 32% 28%, #fff, #f4efe4 55%, #d6cdb8);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    0 2px 4px rgba(0, 0, 0, 0.22),
+    0 0 0 1px color-mix(in oklab, var(--primary-deep) 22%, transparent);
+}
+
+.night .go-stone-backdrop {
+  opacity: 0.35;
+}
+
+.night .go-stone-backdrop--page {
+  opacity: 0.28;
+}
+
+/* Decorative M&M-style candy pile (hub card / lobby) */
+.candy-backdrop {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.58;
+}
+
+.candy-backdrop--page {
+  opacity: 0.42;
+  position: fixed;
+  inset: 3.5rem 0 0;
+  z-index: 0;
+}
+
+.candy-backdrop--page .candy-backdrop__pile {
+  top: 44%;
+  right: max(-3rem, -6%);
+  width: min(78vw, 32rem);
+  rotate: 10deg;
+  scale: 1.05;
+  opacity: 0.95;
+}
+
+.candy-backdrop__pile {
+  position: absolute;
+  top: 50%;
+  right: -10%;
+  width: min(125%, 20rem);
+  aspect-ratio: 1;
+  translate: 0 -50%;
+  rotate: 8deg;
+  scale: 1.08;
+}
+
+.candy-backdrop__disc {
+  --cx: 50%;
+  --cy: 50%;
+  --cs: 1;
+  --cr: 0deg;
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: calc(14% * var(--cs));
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  rotate: var(--cr);
+  border-radius: 9999px;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.45),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.18),
+    0 2px 5px rgba(0, 0, 0, 0.22);
+}
+
+.candy-backdrop__disc--R {
+  background: radial-gradient(circle at 32% 28%, #ff8a8a, #c62828 58%, #8e1b1b);
+}
+
+.candy-backdrop__disc--G {
+  background: radial-gradient(circle at 32% 28%, #a5d6a7, #2e7d32 58%, #1b5e20);
+}
+
+.candy-backdrop__disc--Y {
+  background: radial-gradient(circle at 32% 28%, #fff59d, #f9a825 58%, #f57f17);
+}
+
+.candy-backdrop__disc--B {
+  background: radial-gradient(circle at 32% 28%, #90caf9, #1565c0 58%, #0d47a1);
+}
+
+.candy-backdrop__disc--P {
+  background: radial-gradient(circle at 32% 28%, #ce93d8, #6a1b9a 58%, #4a148c);
+}
+
+.night .candy-backdrop {
+  opacity: 0.38;
+}
+
+.night .candy-backdrop--page {
+  opacity: 0.3;
+}
+
+@keyframes tangdou-shake-kf {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: calc(var(--tangdou-shake, 3px) * -1) 0.5px;
+  }
+  50% {
+    translate: var(--tangdou-shake, 3px) -0.5px;
+  }
+  75% {
+    translate: calc(var(--tangdou-shake, 3px) * -0.5) 0.5px;
+  }
+}
+
+.tangdou-shake {
+  animation: tangdou-shake-kf 0.28s ease-in-out;
+}
+
+.tangdou-shake-loop {
+  animation: tangdou-shake-kf 0.32s ease-in-out infinite;
+}
+
+.tangdou-tray {
+  background-color: color-mix(in oklab, var(--card) 92%, var(--muted));
+  background-image: radial-gradient(
+    circle at 20% 30%,
+    color-mix(in oklab, var(--secondary) 28%, transparent),
+    transparent 55%
+  );
+}
+
+.candy-tray-settle {
+  transition:
+    left 160ms cubic-bezier(0.2, 0.9, 0.3, 1),
+    top 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes candy-bump-kf {
+  0% {
+    scale: 1;
+  }
+  35% {
+    scale: 1.18;
+  }
+  70% {
+    scale: 0.94;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.candy-bump {
+  animation: candy-bump-kf 0.28s ease-out;
+  z-index: 5;
+}
+
+.night .go-stone-backdrop__board {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--secondary) 55%, #3a2810),
+    color-mix(in oklab, var(--secondary-deep) 70%, #2a1c0c)
+  );
+}
+
+/* Random color flip overlay */
+.go-flip-stone {
+  width: 5.5rem;
+  height: 5.5rem;
+  perspective: 600px;
+}
+
+.go-flip-stone__inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.go-flip-stone--spin .go-flip-stone__inner {
+  animation: goStoneFlip 0.35s linear infinite;
+}
+
+.go-flip-stone--land.go-flip-stone--black .go-flip-stone__inner {
+  transform: rotateY(0deg);
+  transition: transform 280ms ease-out;
+}
+
+.go-flip-stone--land.go-flip-stone--white .go-flip-stone__inner {
+  transform: rotateY(180deg);
+  transition: transform 280ms ease-out;
+}
+
+.go-flip-stone__face {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  backface-visibility: hidden;
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.35),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.go-flip-stone__face--black {
+  background: radial-gradient(circle at 32% 28%, #5a5a5a, #1a1a1a 55%, #050505);
+}
+
+.go-flip-stone__face--white {
+  background: radial-gradient(circle at 32% 28%, #fff, #f3efe3 50%, #d4c9b0);
+  transform: rotateY(180deg);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.85),
+    0 6px 16px rgba(0, 0, 0, 0.22),
+    0 0 0 1px rgba(90, 58, 20, 0.25);
+}
+
+@keyframes goStoneFlip {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(360deg);
+  }
+}

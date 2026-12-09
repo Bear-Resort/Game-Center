@@ -1,0 +1,63 @@
+# Deploys Convex functions to production on push to main (when convex/ changes).
+#
+# One-time GitHub setup:
+# 1. Repo → Settings → Environments → New environment: `production`
+#    (optional but recommended: limit deployment branches to `main`)
+# 2. In that environment, add secret `CONVEX_DEPLOY_KEY`
+#    Get it from Convex dashboard → your **Production** deployment →
+#    Settings → Deploy Keys → Generate (permission: deployment:deploy)
+#    Key looks like: prod:adamant-husky-559|eyJ...
+#
+# That is the only Convex secret this workflow needs.
+
+name: Deploy Convex
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "convex/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/convex-deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-convex-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy Convex (production)
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          if [[ -z "$CONVEX_DEPLOY_KEY" ]]; then
+            echo "Missing secret CONVEX_DEPLOY_KEY in the 'production' environment." >&2
+            exit 1
+          fi
+          if [[ "$CONVEX_DEPLOY_KEY" != prod:* ]]; then
+            echo "Expected a production deploy key (starts with prod:)." >&2
+            exit 1
+          fi
+          pnpm exec convex deploy --yes

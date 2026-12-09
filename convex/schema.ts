@@ -1,0 +1,220 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const gameType = v.union(
+  v.literal("go"),
+  v.literal("junjianqi"),
+  v.literal("tangdou"),
+);
+export const roomStatus = v.union(
+  v.literal("waiting"),
+  v.literal("playing"),
+  v.literal("finished"),
+);
+export const goSide = v.union(v.literal("black"), v.literal("white"));
+export const goColor = v.union(v.literal("B"), v.literal("W"));
+export const colorAssign = v.union(
+  v.literal("host_black"),
+  v.literal("host_white"),
+  v.literal("random"),
+);
+/** Tangdou candy colors: Red Green Yellow Blue Purple */
+export const tangdouColor = v.union(
+  v.literal("R"),
+  v.literal("G"),
+  v.literal("Y"),
+  v.literal("B"),
+  v.literal("P"),
+);
+export const tangdouPhase = v.union(
+  v.literal("arrange"),
+  v.literal("playing"),
+  v.literal("removing"),
+  v.literal("finished"),
+);
+
+export const tangdouSeat = v.object({
+  playerId: v.string(),
+  /** System-generated multiset (locked at start) */
+  generated: v.string(),
+  /** Current ordered line (empty until arranged; shrinks during play) */
+  bag: v.string(),
+  /** Snapshot after arrange confirm */
+  initialBag: v.string(),
+  arranged: v.boolean(),
+});
+
+export default defineSchema({
+  rooms: defineTable({
+    code: v.string(),
+    gameType: gameType,
+    status: roomStatus,
+    hostPlayerId: v.string(),
+    createdAt: v.number(),
+    settings: v.optional(
+      v.object({
+        boardSize: v.optional(v.number()),
+        /** Who plays black: host, opponent, or random flip at start */
+        colorAssign: v.optional(colorAssign),
+        /** Tangdou bag length */
+        bagSize: v.optional(v.number()),
+      }),
+    ),
+    /** Set when a random flip decides colors (for lobby animation). */
+    colorFlip: v.optional(
+      v.object({
+        blackPlayerId: v.string(),
+        revealedAt: v.number(),
+      }),
+    ),
+    /** After a finished game: mutual request to return to lobby and play again. */
+    pendingRematch: v.optional(
+      v.union(
+        v.object({
+          byPlayerId: v.string(),
+          at: v.number(),
+        }),
+        v.null(),
+      ),
+    ),
+  })
+    .index("by_code", ["code"])
+    .index("by_status", ["status"]),
+
+  players: defineTable({
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+    displayName: v.string(),
+    side: v.optional(goSide),
+    /** Seated player vs spectator. Missing/undefined = player (legacy). */
+    role: v.optional(v.union(v.literal("player"), v.literal("observer"))),
+    joinedAt: v.number(),
+    lastSeenAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_and_player", ["roomId", "playerId"]),
+
+  goGames: defineTable({
+    roomId: v.id("rooms"),
+    boardSize: v.number(),
+    /** Flat string: '.' empty, 'B' black, 'W' white. Length = boardSize^2 */
+    board: v.string(),
+    nextColor: goColor,
+    blackCaptures: v.number(),
+    whiteCaptures: v.number(),
+    /** Index into flat board, or null */
+    koPoint: v.union(v.number(), v.null()),
+    passCount: v.number(),
+    moveCount: v.number(),
+    winner: v.union(goColor, v.null()),
+    endReason: v.union(
+      v.literal("resign"),
+      v.literal("double_pass"),
+      v.literal("scored"),
+      v.literal("draw"),
+      v.null(),
+    ),
+    /** Chinese area scoring breakdown (set when scored / double-pass). */
+    blackScore: v.optional(v.number()),
+    whiteScore: v.optional(v.number()),
+    blackTerritory: v.optional(v.number()),
+    whiteTerritory: v.optional(v.number()),
+    komi: v.optional(v.number()),
+    /** Pending mutual agreement: score or draw — other player must accept. */
+    pendingOffer: v.optional(
+      v.union(
+        v.object({
+          type: v.literal("score"),
+          byPlayerId: v.string(),
+          at: v.number(),
+        }),
+        v.object({
+          type: v.literal("draw"),
+          byPlayerId: v.string(),
+          at: v.number(),
+        }),
+        v.null(),
+      ),
+    ),
+    /** Cumulative thinking time (ms) per color across all turns. */
+    blackClockMs: v.optional(v.number()),
+    whiteClockMs: v.optional(v.number()),
+    /** When the current player's turn started (ms since epoch). */
+    turnStartedAt: v.optional(v.number()),
+  }).index("by_room", ["roomId"]),
+
+  goMoves: defineTable({
+    roomId: v.id("rooms"),
+    moveIndex: v.number(),
+    color: goColor,
+    x: v.union(v.number(), v.null()),
+    y: v.union(v.number(), v.null()),
+    isPass: v.boolean(),
+    isResign: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_and_index", ["roomId", "moveIndex"]),
+
+  tangdouGames: defineTable({
+    roomId: v.id("rooms"),
+    bagSize: v.number(),
+    seats: v.array(tangdouSeat),
+    phase: tangdouPhase,
+    /** Whose turn to attack opponent's bag (null during arrange/removing) */
+    pickerPlayerId: v.union(v.string(), v.null()),
+    moveCount: v.number(),
+    winnerPlayerId: v.union(v.string(), v.null()),
+    clearedColor: v.optional(tangdouColor),
+    endReason: v.union(
+      v.literal("color_cleared"),
+      v.literal("bag_empty"),
+      v.literal("resign"),
+      v.null(),
+    ),
+    pendingRemoval: v.optional(
+      v.object({
+        targetPlayerId: v.string(),
+        pickedColor: tangdouColor,
+        pickerPlayerId: v.string(),
+        /** Original marked prefix (for move log) */
+        marked: v.string(),
+        /** Still need to drag to tray */
+        remainingMarked: v.string(),
+        /** Bag after all marked are cleared (applied only when done) */
+        bagAfter: v.string(),
+        /** Prefix indices already dragged away — leave holes, no compact */
+        clearedIndices: v.array(v.number()),
+      }),
+    ),
+    lastRemoval: v.optional(
+      v.object({
+        pickedColor: tangdouColor,
+        removed: v.string(),
+        pickerPlayerId: v.string(),
+        removerPlayerId: v.string(),
+        at: v.number(),
+      }),
+    ),
+    /** Shake pulse for the attacker while remover drags */
+    shake: v.optional(
+      v.object({
+        intensity: v.number(),
+        at: v.number(),
+        byPlayerId: v.string(),
+      }),
+    ),
+  }).index("by_room", ["roomId"]),
+
+  tangdouMoves: defineTable({
+    roomId: v.id("rooms"),
+    moveIndex: v.number(),
+    pickedColor: tangdouColor,
+    removed: v.string(),
+    pickerPlayerId: v.string(),
+    removerPlayerId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_and_index", ["roomId", "moveIndex"]),
+});
