@@ -17,6 +17,7 @@ const CODE_TO_KEY: Record<string, StringKey> = {
   "No seat assigned": "errNoSeat",
   "Room not found": "roomNotFound",
   "Room is full": "roomFull",
+  "Too many active rooms": "tooManyRooms",
   "Invalid room code": "invalidCode",
   "Display name required": "needName",
   "Only the host can start the game": "onlyHostStarts",

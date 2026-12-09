@@ -1,3 +1,6 @@
+packages:
+  - "."
+
 allowBuilds:
   convex: true
   esbuild: true

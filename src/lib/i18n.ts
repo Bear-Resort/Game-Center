@@ -143,6 +143,10 @@ const strings = {
   backHome: { en: "Back to hub", zh: "返回首页" },
   roomNotFound: { en: "Room not found", zh: "找不到房间" },
   roomFull: { en: "Room is full", zh: "房间已满" },
+  tooManyRooms: {
+    en: "Too many rooms right now — try again in a few minutes",
+    zh: "当前房间已满，请稍后再试",
+  },
   invalidCode: { en: "Enter a valid 6-character code", zh: "请输入有效的 6 位代码" },
   needName: { en: "Please enter a display name", zh: "请先输入昵称" },
   yourTurn: { en: "Your turn", zh: "轮到你" },

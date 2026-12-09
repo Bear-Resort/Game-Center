@@ -51,6 +51,8 @@ export default defineSchema({
     status: roomStatus,
     hostPlayerId: v.string(),
     createdAt: v.number(),
+    /** Bumped on create/join/presence; idle rooms are auto-closed. */
+    lastActiveAt: v.optional(v.number()),
     settings: v.optional(
       v.object({
         boardSize: v.optional(v.number()),

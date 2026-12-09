@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as crons from "../crons.js";
 import type * as go from "../go.js";
 import type * as goClocks from "../goClocks.js";
 import type * as goLogic from "../goLogic.js";
@@ -22,6 +23,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
   go: typeof go;
   goClocks: typeof goClocks;
   goLogic: typeof goLogic;

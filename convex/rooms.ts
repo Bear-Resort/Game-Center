@@ -1,9 +1,18 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server";
 import { colorAssign, gameType } from "./schema";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** Cap concurrent waiting + playing rooms. */
+export const MAX_ACTIVE_ROOMS = 20;
+/** Close waiting/playing rooms with no presence for this long. */
+export const ROOM_IDLE_MS = 5 * 60 * 1000;
 
 function randomCode(length = 6): string {
   let out = "";
@@ -33,6 +42,98 @@ function isSeatedPlayer(p: { role?: "player" | "observer" }) {
   return p.role !== "observer";
 }
 
+async function roomActivityAt(
+  ctx: { db: MutationCtx["db"] },
+  room: { _id: Id<"rooms">; lastActiveAt?: number; createdAt: number },
+): Promise<number> {
+  if (room.lastActiveAt != null) return room.lastActiveAt;
+  const members = await ctx.db
+    .query("players")
+    .withIndex("by_room", (q) => q.eq("roomId", room._id))
+    .collect();
+  let latest = room.createdAt;
+  for (const member of members) {
+    if (member.lastSeenAt > latest) latest = member.lastSeenAt;
+  }
+  return latest;
+}
+
+async function countActiveRooms(ctx: { db: MutationCtx["db"] }) {
+  const waiting = await ctx.db
+    .query("rooms")
+    .withIndex("by_status", (q) => q.eq("status", "waiting"))
+    .collect();
+  const playing = await ctx.db
+    .query("rooms")
+    .withIndex("by_status", (q) => q.eq("status", "playing"))
+    .collect();
+  return waiting.length + playing.length;
+}
+
+/** Delete a room and all game / player rows tied to it. */
+async function dissolveRoom(
+  ctx: { db: MutationCtx["db"] },
+  roomId: Id<"rooms">,
+) {
+  const players = await ctx.db
+    .query("players")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  for (const player of players) {
+    await ctx.db.delete(player._id);
+  }
+
+  const goGame = await ctx.db
+    .query("goGames")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .unique();
+  if (goGame) await ctx.db.delete(goGame._id);
+
+  const goMoves = await ctx.db
+    .query("goMoves")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  for (const move of goMoves) {
+    await ctx.db.delete(move._id);
+  }
+
+  const tangdouGame = await ctx.db
+    .query("tangdouGames")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .unique();
+  if (tangdouGame) await ctx.db.delete(tangdouGame._id);
+
+  const tangdouMoves = await ctx.db
+    .query("tangdouMoves")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  for (const move of tangdouMoves) {
+    await ctx.db.delete(move._id);
+  }
+
+  await ctx.db.delete(roomId);
+}
+
+/** Close waiting/playing rooms idle past ROOM_IDLE_MS; drop stale finished rooms. */
+async function sweepIdleRooms(ctx: { db: MutationCtx["db"] }, now = Date.now()) {
+  const cutoff = now - ROOM_IDLE_MS;
+  let closed = 0;
+
+  for (const status of ["waiting", "playing", "finished"] as const) {
+    const rooms = await ctx.db
+      .query("rooms")
+      .withIndex("by_status", (q) => q.eq("status", status))
+      .collect();
+    for (const room of rooms) {
+      if ((await roomActivityAt(ctx, room)) > cutoff) continue;
+      await dissolveRoom(ctx, room._id);
+      closed += 1;
+    }
+  }
+
+  return closed;
+}
+
 export const createRoom = mutation({
   args: {
     gameType,
@@ -53,6 +154,12 @@ export const createRoom = mutation({
       throw new Error("Bag size must be 10, 15, or 20");
     }
 
+    await sweepIdleRooms(ctx);
+
+    if ((await countActiveRooms(ctx)) >= MAX_ACTIVE_ROOMS) {
+      throw new Error("Too many active rooms");
+    }
+
     let code = randomCode();
     for (let attempt = 0; attempt < 8; attempt++) {
       const existing = await ctx.db
@@ -70,6 +177,7 @@ export const createRoom = mutation({
       status: "waiting",
       hostPlayerId: playerId,
       createdAt: now,
+      lastActiveAt: now,
       settings:
         args.gameType === "go"
           ? { boardSize, colorAssign: "host_black" }
@@ -125,6 +233,7 @@ export const joinRoom = mutation({
         displayName,
         lastSeenAt: now,
       });
+      await ctx.db.patch(room._id, { lastActiveAt: now });
       return {
         roomId: room._id,
         code: room.code,
@@ -152,6 +261,8 @@ export const joinRoom = mutation({
       lastSeenAt: now,
     });
 
+    await ctx.db.patch(room._id, { lastActiveAt: now });
+
     return {
       roomId: room._id,
       code: room.code,
@@ -176,7 +287,9 @@ export const touchPresence = mutation({
       )
       .unique();
     if (!player) return;
-    await ctx.db.patch(player._id, { lastSeenAt: Date.now() });
+    const now = Date.now();
+    await ctx.db.patch(player._id, { lastSeenAt: now });
+    await ctx.db.patch(args.roomId, { lastActiveAt: now });
   },
 });
 
@@ -271,14 +384,7 @@ async function dissolveWaitingRoom(
   ctx: { db: MutationCtx["db"] },
   roomId: Id<"rooms">,
 ) {
-  const players = await ctx.db
-    .query("players")
-    .withIndex("by_room", (q) => q.eq("roomId", roomId))
-    .collect();
-  for (const player of players) {
-    await ctx.db.delete(player._id);
-  }
-  await ctx.db.delete(roomId);
+  await dissolveRoom(ctx, roomId);
 }
 
 /** Leave a waiting room seat. Host leave closes the whole room. */
@@ -407,5 +513,14 @@ export const getRoomByCode = query({
     const observers = members.filter((p) => p.role === "observer");
 
     return { room, players, observers, observerCount: observers.length };
+  },
+});
+
+/** Cron: close idle rooms and free capacity under the active-room cap. */
+export const sweepIdleRoomsJob = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const closed = await sweepIdleRooms(ctx);
+    return { closed };
   },
 });
