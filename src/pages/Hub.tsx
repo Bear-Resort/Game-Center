@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "../../convex/_generated/api";
+import { publicUrl } from "@/lib/assets";
 import {
   ensureDisplayName,
   getOrCreatePlayerId,
@@ -168,7 +169,7 @@ export function Hub() {
       <div className="mb-10 max-w-2xl">
         <div className="mb-4 flex items-center gap-4">
           <img
-            src="/icon.gif"
+            src={publicUrl("icon.gif")}
             alt=""
             className="size-16 rounded-xl bg-[#e2d8b7] object-cover shadow-sm md:size-20"
           />

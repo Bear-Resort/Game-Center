@@ -5,6 +5,7 @@ import { BearResortLink } from "@/components/BearResortLink";
 import { GameSettings } from "@/components/GameSettings";
 import { Button } from "@/components/ui/button";
 import { UserCenter } from "@/components/UserCenter";
+import { publicUrl } from "@/lib/assets";
 import { t } from "@/lib/i18n";
 import { requestLeave } from "@/lib/leaveGuard";
 import { goHome } from "@/lib/router";
@@ -34,7 +35,7 @@ export function TopBar() {
           className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold tracking-tight text-[#fff8e8] hover:opacity-90"
         >
           <img
-            src="/icon.gif"
+            src={publicUrl("icon.gif")}
             alt=""
             className="size-8 shrink-0 rounded-md bg-[#e2d8b7] object-cover"
           />

@@ -10,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { publicUrl } from "@/lib/assets";
 import { t } from "@/lib/i18n";
 import { requestLeave } from "@/lib/leaveGuard";
 import { $language } from "@/lib/states";
@@ -29,7 +30,7 @@ export function BearResortLink() {
           title={t("bearResort", language)}
         >
           <img
-            src="/default-bear.gif"
+            src={publicUrl("default-bear.gif")}
             alt=""
             width={25}
             height={25}
@@ -41,7 +42,7 @@ export function BearResortLink() {
         <DialogHeader>
           <div className="mb-2 flex items-center gap-3">
             <img
-              src="/default-bear.gif"
+              src={publicUrl("default-bear.gif")}
               alt=""
               className="size-12 rounded-lg bg-[#e2d8b7] object-contain p-1"
             />
