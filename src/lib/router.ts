@@ -1,9 +1,12 @@
 import { createRouter, openPage } from "@nanostores/router";
 
+/** Vite `base` without trailing slash ("" locally, "/Game-Center" on Pages). */
+const base = (import.meta.env.BASE_URL.replace(/\/$/, "") || "") as string;
+
 export const router = createRouter({
-  home: "/",
-  room: "/room/:code",
-  play: "/play/:code",
+  home: base || "/",
+  room: `${base}/room/:code`,
+  play: `${base}/play/:code`,
 });
 
 export function goHome() {
