@@ -34,7 +34,12 @@ function normalizePlayerId(playerId: string): string {
   return trimmed;
 }
 
-function maxSeats(_type: "go" | "junjianqi" | "tangdou"): number {
+function maxSeats(
+  type: "unset" | "go" | "junjianqi" | "tangdou" | "uno",
+): number {
+  if (type === "unset") return 4;
+  if (type === "uno") return 4;
+  if (type === "junjianqi") return 4;
   return 2;
 }
 
@@ -111,6 +116,20 @@ async function dissolveRoom(
     await ctx.db.delete(move._id);
   }
 
+  const unoGame = await ctx.db
+    .query("unoGames")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .unique();
+  if (unoGame) await ctx.db.delete(unoGame._id);
+
+  const unoMoves = await ctx.db
+    .query("unoMoves")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  for (const move of unoMoves) {
+    await ctx.db.delete(move._id);
+  }
+
   await ctx.db.delete(roomId);
 }
 
@@ -136,22 +155,51 @@ async function sweepIdleRooms(ctx: { db: MutationCtx["db"] }, now = Date.now()) 
 
 export const createRoom = mutation({
   args: {
-    gameType,
+    /** Defaults to unset — host picks the game in the lobby. */
+    gameType: v.optional(gameType),
     displayName: v.string(),
     playerId: v.string(),
     boardSize: v.optional(v.number()),
     bagSize: v.optional(v.number()),
+    unoDeck: v.optional(v.union(v.literal("normal"), v.literal("hard"))),
+    unoDeckSize: v.optional(
+      v.union(
+        v.literal(50),
+        v.literal(100),
+        v.literal(200),
+        v.literal("inf"),
+      ),
+    ),
   },
   handler: async (ctx, args) => {
     const playerId = normalizePlayerId(args.playerId);
     const displayName = normalizeName(args.displayName);
+    const selectedType = args.gameType ?? "unset";
     const boardSize = args.boardSize ?? 19;
-    if (args.gameType === "go" && ![9, 13, 19].includes(boardSize)) {
+    if (selectedType === "go" && ![9, 13, 19].includes(boardSize)) {
       throw new Error("Board size must be 9, 13, or 19");
     }
     const bagSize = args.bagSize ?? 10;
-    if (args.gameType === "tangdou" && ![10, 15, 20].includes(bagSize)) {
+    if (selectedType === "tangdou" && ![10, 15, 20].includes(bagSize)) {
       throw new Error("Bag size must be 10, 15, or 20");
+    }
+    const unoDeck = args.unoDeck ?? "normal";
+    if (
+      selectedType === "uno" &&
+      unoDeck !== "normal" &&
+      unoDeck !== "hard"
+    ) {
+      throw new Error("Invalid Uno deck");
+    }
+    const unoDeckSize = args.unoDeckSize ?? 100;
+    if (
+      selectedType === "uno" &&
+      unoDeckSize !== 50 &&
+      unoDeckSize !== 100 &&
+      unoDeckSize !== 200 &&
+      unoDeckSize !== "inf"
+    ) {
+      throw new Error("Invalid Uno deck size");
     }
 
     await sweepIdleRooms(ctx);
@@ -173,17 +221,19 @@ export const createRoom = mutation({
     const now = Date.now();
     const roomId = await ctx.db.insert("rooms", {
       code,
-      gameType: args.gameType,
+      gameType: selectedType,
       status: "waiting",
       hostPlayerId: playerId,
       createdAt: now,
       lastActiveAt: now,
       settings:
-        args.gameType === "go"
+        selectedType === "go"
           ? { boardSize, colorAssign: "host_black" }
-          : args.gameType === "tangdou"
+          : selectedType === "tangdou"
             ? { bagSize }
-            : undefined,
+            : selectedType === "uno"
+              ? { unoDeck, unoDeckSize }
+              : { unoDeckSize: 100 as const },
     });
 
     await ctx.db.insert("players", {
@@ -248,7 +298,8 @@ export const joinRoom = mutation({
       .withIndex("by_room", (q) => q.eq("roomId", room._id))
       .collect();
     const seatedCount = members.filter(isSeatedPlayer).length;
-    const seatsFull = seatedCount >= maxSeats(room.gameType);
+    const seatsFull =
+      seatedCount >= maxSeats(room.gameType);
     const asObserver = room.status !== "waiting" || seatsFull;
 
     await ctx.db.insert("players", {
@@ -380,6 +431,220 @@ export const setBagSize = mutation({
   },
 });
 
+/** Host picks which game this waiting room will play. */
+export const setRoomGameType = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+    gameType,
+  },
+  handler: async (ctx, args) => {
+    const playerId = normalizePlayerId(args.playerId);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    if (room.hostPlayerId !== playerId) {
+      throw new Error("Only the host can choose the game");
+    }
+    if (room.status !== "waiting") throw new Error("Game already started");
+    if (args.gameType === "junjianqi") {
+      throw new Error("Game coming soon");
+    }
+
+    const nextSettings =
+      args.gameType === "go"
+        ? {
+            boardSize: room.settings?.boardSize ?? 19,
+            colorAssign: room.settings?.colorAssign ?? ("host_black" as const),
+            bagSize: room.settings?.bagSize,
+            unoDeck: room.settings?.unoDeck,
+            unoDeckSize: room.settings?.unoDeckSize,
+          }
+        : args.gameType === "tangdou"
+          ? {
+              boardSize: room.settings?.boardSize,
+              colorAssign: room.settings?.colorAssign,
+              bagSize: room.settings?.bagSize ?? 10,
+              unoDeck: room.settings?.unoDeck,
+              unoDeckSize: room.settings?.unoDeckSize,
+            }
+          : args.gameType === "uno"
+            ? {
+                boardSize: room.settings?.boardSize,
+                colorAssign: room.settings?.colorAssign,
+                bagSize: room.settings?.bagSize,
+                unoDeck: room.settings?.unoDeck ?? ("normal" as const),
+                unoDeckSize: room.settings?.unoDeckSize ?? (100 as const),
+              }
+            : {
+                boardSize: room.settings?.boardSize,
+                colorAssign: room.settings?.colorAssign,
+                bagSize: room.settings?.bagSize,
+                unoDeck: room.settings?.unoDeck,
+                unoDeckSize: room.settings?.unoDeckSize,
+              };
+
+    const cap = maxSeats(args.gameType);
+    const seated = (
+      await ctx.db
+        .query("players")
+        .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+        .collect()
+    )
+      .filter(isSeatedPlayer)
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+
+    // Keep host + earliest joiners; demote overflow to observers.
+    const host = seated.find((p) => p.playerId === room.hostPlayerId);
+    const others = seated.filter((p) => p.playerId !== room.hostPlayerId);
+    const keepIds = new Set<string>();
+    if (host) keepIds.add(host.playerId);
+    for (const p of others) {
+      if (keepIds.size >= cap) break;
+      keepIds.add(p.playerId);
+    }
+    for (const p of seated) {
+      if (!keepIds.has(p.playerId)) {
+        await ctx.db.patch(p._id, { role: "observer", side: undefined });
+      }
+    }
+
+    await ctx.db.patch(args.roomId, {
+      gameType: args.gameType,
+      settings: nextSettings,
+      colorFlip: undefined,
+      lastActiveAt: Date.now(),
+    });
+    return { ok: true as const };
+  },
+});
+
+export const setUnoSettings = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+    unoDeck: v.optional(v.union(v.literal("normal"), v.literal("hard"))),
+    unoDeckSize: v.optional(
+      v.union(
+        v.literal(50),
+        v.literal(100),
+        v.literal(200),
+        v.literal("inf"),
+      ),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const playerId = normalizePlayerId(args.playerId);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    if (room.gameType !== "uno") throw new Error("Not an Uno room");
+    if (room.hostPlayerId !== playerId) {
+      throw new Error("Only the host can change Uno settings");
+    }
+    if (room.status !== "waiting") throw new Error("Game already started");
+
+    const unoDeck = args.unoDeck ?? room.settings?.unoDeck ?? "normal";
+    if (unoDeck !== "normal" && unoDeck !== "hard") {
+      throw new Error("Invalid Uno deck");
+    }
+    const unoDeckSize = args.unoDeckSize ?? room.settings?.unoDeckSize ?? 100;
+    if (
+      unoDeckSize !== 50 &&
+      unoDeckSize !== 100 &&
+      unoDeckSize !== 200 &&
+      unoDeckSize !== "inf"
+    ) {
+      throw new Error("Invalid Uno deck size");
+    }
+
+    await ctx.db.patch(args.roomId, {
+      settings: {
+        ...room.settings,
+        unoDeck,
+        unoDeckSize,
+      },
+    });
+    return { ok: true as const };
+  },
+});
+
+/** Host moves a seated player to observer (frees a seat). */
+export const makeObserver = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+    targetPlayerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const playerId = normalizePlayerId(args.playerId);
+    const targetPlayerId = normalizePlayerId(args.targetPlayerId);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    if (room.hostPlayerId !== playerId) {
+      throw new Error("Only the host can do that");
+    }
+    if (room.status !== "waiting") throw new Error("Game already started");
+    if (targetPlayerId === playerId) {
+      throw new Error("Cannot kick yourself");
+    }
+    if (targetPlayerId === room.hostPlayerId) {
+      throw new Error("Cannot kick yourself");
+    }
+
+    const target = await ctx.db
+      .query("players")
+      .withIndex("by_room_and_player", (q) =>
+        q.eq("roomId", args.roomId).eq("playerId", targetPlayerId),
+      )
+      .unique();
+    if (!target) throw new Error("Player not found");
+    if (target.role === "observer") {
+      return { ok: true as const };
+    }
+
+    await ctx.db.patch(target._id, { role: "observer", side: undefined });
+    await ctx.db.patch(args.roomId, { lastActiveAt: Date.now() });
+    return { ok: true as const };
+  },
+});
+
+/** Host seats an observer (if a seat is free). */
+export const makePlayer = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+    targetPlayerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const playerId = normalizePlayerId(args.playerId);
+    const targetPlayerId = normalizePlayerId(args.targetPlayerId);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    if (room.hostPlayerId !== playerId) {
+      throw new Error("Only the host can do that");
+    }
+    if (room.status !== "waiting") throw new Error("Game already started");
+
+    const members = await ctx.db
+      .query("players")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .collect();
+    const seatedCount = members.filter(isSeatedPlayer).length;
+    if (seatedCount >= maxSeats(room.gameType)) {
+      throw new Error("Room is full");
+    }
+
+    const target = members.find((p) => p.playerId === targetPlayerId);
+    if (!target) throw new Error("Player not found");
+    if (target.role !== "observer") {
+      return { ok: true as const };
+    }
+
+    await ctx.db.patch(target._id, { role: "player", side: undefined });
+    await ctx.db.patch(args.roomId, { lastActiveAt: Date.now() });
+    return { ok: true as const };
+  },
+});
+
 async function dissolveWaitingRoom(
   ctx: { db: MutationCtx["db"] },
   roomId: Id<"rooms">,
@@ -413,8 +678,26 @@ export const leaveRoom = mutation({
     }
 
     // Mid-game leave for seated players is handled by resign on the play page.
-    if (room.status !== "waiting") {
+    if (room.status === "playing") {
       return { ok: true as const, skipped: true as const };
+    }
+
+    // After a finished game, leaving frees the seat and cancels rematch.
+    if (room.status === "finished") {
+      await ctx.db.delete(player._id);
+      await ctx.db.patch(args.roomId, {
+        pendingRematch: null,
+        lastActiveAt: Date.now(),
+      });
+      const remaining = await ctx.db
+        .query("players")
+        .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+        .collect();
+      if (remaining.length === 0) {
+        await ctx.db.delete(args.roomId);
+        return { ok: true as const, dissolved: true as const };
+      }
+      return { ok: true as const };
     }
 
     // Host leaving closes the room for everyone.

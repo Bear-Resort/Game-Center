@@ -2,9 +2,29 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export const gameType = v.union(
+  v.literal("unset"),
   v.literal("go"),
   v.literal("junjianqi"),
   v.literal("tangdou"),
+  v.literal("uno"),
+);
+export const unoDeckMode = v.union(v.literal("normal"), v.literal("hard"));
+export const unoDeckSize = v.union(
+  v.literal(50),
+  v.literal(100),
+  v.literal(200),
+  v.literal("inf"),
+);
+export const unoPhase = v.union(
+  v.literal("playing"),
+  v.literal("choosingColor"),
+  v.literal("finished"),
+);
+export const unoColor = v.union(
+  v.literal("R"),
+  v.literal("Y"),
+  v.literal("G"),
+  v.literal("B"),
 );
 export const roomStatus = v.union(
   v.literal("waiting"),
@@ -60,6 +80,12 @@ export default defineSchema({
         colorAssign: v.optional(colorAssign),
         /** Tangdou bag length */
         bagSize: v.optional(v.number()),
+        /** Uno Pro: seated capacity 2–4 */
+        unoMaxPlayers: v.optional(v.number()),
+        /** Uno Pro: normal | hard deck */
+        unoDeck: v.optional(unoDeckMode),
+        /** Uno Pro: starting pile size (inf = never runs out) */
+        unoDeckSize: v.optional(unoDeckSize),
       }),
     ),
     /** Set when a random flip decides colors (for lobby animation). */
@@ -215,6 +241,69 @@ export default defineSchema({
     removed: v.string(),
     pickerPlayerId: v.string(),
     removerPlayerId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_and_index", ["roomId", "moveIndex"]),
+
+  unoGames: defineTable({
+    roomId: v.id("rooms"),
+    deckMode: unoDeckMode,
+    /** Starting pile size; inf games refill forever. */
+    deckSize: v.optional(unoDeckSize),
+    infiniteDraw: v.optional(v.boolean()),
+    /** Seat order (clockwise). */
+    playerIds: v.array(v.string()),
+    /** Parallel to playerIds — full hands (server). */
+    hands: v.array(v.array(v.string())),
+    /** Resigned / out — still in playerIds but skipped. */
+    eliminated: v.array(v.string()),
+    drawPile: v.array(v.string()),
+    discardPile: v.array(v.string()),
+    /** 1 = ascending seat index, -1 = descending */
+    direction: v.union(v.literal(1), v.literal(-1)),
+    currentSeat: v.number(),
+    phase: unoPhase,
+    /** Active wild / match color for top wild. */
+    chosenColor: v.union(unoColor, v.null()),
+    pendingDraw: v.number(),
+    /** After a Skip, the next player must stack another Skip or Pass. */
+    pendingSkip: v.optional(v.boolean()),
+    /** After a voluntary draw, player may still play or must Pass. */
+    drewThisTurn: v.optional(v.boolean()),
+    moveCount: v.number(),
+    winnerPlayerId: v.union(v.string(), v.null()),
+    /** Players currently at 1 card (auto-UNO). */
+    unoAnnounced: v.array(v.string()),
+    /** Seat that must pick a color after wild. */
+    colorChooserSeat: v.optional(v.union(v.number(), v.null())),
+    /** Latest play/draw cue for client animations (no hand counts). */
+    lastFx: v.optional(
+      v.object({
+        type: v.union(v.literal("play"), v.literal("draw"), v.literal("pass")),
+        playerId: v.string(),
+        at: v.number(),
+        /** Present for play only — face of the card thrown. */
+        card: v.optional(v.string()),
+      }),
+    ),
+  }).index("by_room", ["roomId"]),
+
+  unoMoves: defineTable({
+    roomId: v.id("rooms"),
+    moveIndex: v.number(),
+    type: v.union(
+      v.literal("play"),
+      v.literal("draw"),
+      v.literal("pass"),
+      v.literal("color"),
+      v.literal("resign"),
+      v.literal("win"),
+    ),
+    playerId: v.string(),
+    card: v.optional(v.string()),
+    color: v.optional(unoColor),
+    drawCount: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_room", ["roomId"])

@@ -191,6 +191,13 @@ export function TangdouPlay({ code, roomId }: Props) {
   const iProposedRematch = !!rematch && rematch.byPlayerId === playerId;
   const theyProposedRematch =
     !!rematch && rematch.byPlayerId !== playerId && seated;
+  const seatedCount = (data?.players ?? []).filter(
+    (p) => p.role !== "observer",
+  ).length;
+  const canRematch =
+    seated &&
+    game?.endReason !== "resign" &&
+    seatedCount >= 2;
 
   const pending = game?.pendingRemoval;
   const iRemove = !!pending && pending.targetPlayerId === playerId;
@@ -416,7 +423,7 @@ export function TangdouPlay({ code, roomId }: Props) {
 
   return (
     <main
-      className="relative flex h-[calc(100svh-3.5rem)] flex-col overflow-hidden"
+      className="relative flex h-[calc(100svh-3.5rem)] flex-col overflow-hidden bg-[#6e4c2c]"
       onPointerMove={onDragMove}
       onPointerUp={onDragEnd}
       onPointerCancel={onDragEnd}
@@ -425,16 +432,16 @@ export function TangdouPlay({ code, roomId }: Props) {
         className={`pointer-events-none absolute inset-0 z-0 overflow-hidden ${shakeClass}`}
         aria-hidden
       >
-        <CandyBackdrop />
+        <CandyBackdrop play />
       </div>
       <div className="relative z-[1] flex min-h-0 flex-1 flex-col gap-3 px-3 pb-[5.5rem] pt-3 md:px-4">
-        <div className="flex h-14 shrink-0 flex-col justify-center rounded-xl border bg-card/90 px-3 shadow-sm backdrop-blur-sm">
-          <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="flex h-14 shrink-0 flex-col justify-center rounded-xl border border-white/15 bg-black/35 px-3 shadow-sm backdrop-blur-md">
+          <div className="text-[10px] font-medium uppercase tracking-wide text-white/55">
             {t("status", language)}
           </div>
           <p
             className={`mt-0.5 truncate text-sm font-medium ${
-              error ? "text-destructive" : ""
+              error ? "text-red-300" : "text-white"
             }`}
             role={error ? "alert" : undefined}
           >
@@ -625,7 +632,7 @@ export function TangdouPlay({ code, roomId }: Props) {
           </>
         ) : gameOver ? (
           <>
-            {seated ? (
+            {canRematch ? (
               <Button
                 type="button"
                 disabled={busy}
@@ -636,7 +643,14 @@ export function TangdouPlay({ code, roomId }: Props) {
                 {t("playAgain", language)}
               </Button>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => goHome()}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                void leaveRoom({ roomId, playerId });
+                goHome();
+              }}
+            >
               {t("backHome", language)}
             </Button>
           </>

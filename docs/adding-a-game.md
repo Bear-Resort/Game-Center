@@ -1,6 +1,6 @@
 # Adding a game
 
-Use this checklist when plugging in a new title (examples: [糖豆游戏](./games/tangdou.md), 军舰棋).
+Use this checklist when plugging in a new title (examples: [糖豆游戏](./games/tangdou.md), [Uno Pro](./games/uno.md), 军舰棋).
 
 ## 1. Register the type
 

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { GoBoard } from "@/games/go/GoBoard";
 import { useGameClocks, useOfferCountdown } from "@/hooks/useGameClocks";
 import { TangdouPlay } from "@/pages/TangdouPlay";
+import { UnoPlay } from "@/pages/UnoPlay";
 import { api } from "../../convex/_generated/api";
 import { friendlyGameError } from "@/lib/gameErrors";
 import { getOrCreatePlayerId } from "@/lib/guest";
@@ -42,6 +43,10 @@ export function Play({ code }: { code: string }) {
 
   if (data.room.gameType === "tangdou") {
     return <TangdouPlay code={code} roomId={data.room._id} />;
+  }
+
+  if (data.room.gameType === "uno") {
+    return <UnoPlay code={code} roomId={data.room._id} />;
   }
 
   return <GoPlay code={code} />;
@@ -117,6 +122,13 @@ function GoPlay({ code }: { code: string }) {
   const iProposedRematch = !!rematch && rematch.byPlayerId === playerId;
   const theyProposedRematch =
     !!rematch && rematch.byPlayerId !== playerId && !!myColor;
+  const seatedCount = (data?.players ?? []).filter(
+    (p) => p.role !== "observer",
+  ).length;
+  const canRematch =
+    !!myColor &&
+    game?.endReason !== "resign" &&
+    seatedCount >= 2;
 
   useEffect(() => {
     if (!inProgress || !data?.room) {
@@ -500,7 +512,7 @@ function GoPlay({ code }: { code: string }) {
           </>
         ) : gameOver ? (
           <>
-            {myColor ? (
+            {canRematch ? (
               <Button
                 type="button"
                 variant="default"
@@ -520,7 +532,10 @@ function GoPlay({ code }: { code: string }) {
               variant="outline"
               className="min-w-28"
               disabled={busy}
-              onClick={() => goHome()}
+              onClick={() => {
+                void leaveRoom({ roomId: data.room._id, playerId });
+                goHome();
+              }}
             >
               {t("backHome", language)}
             </Button>

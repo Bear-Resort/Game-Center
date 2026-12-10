@@ -11,6 +11,7 @@ Deferred beyond the current MVP.
 ## Games
 
 - **糖豆游戏** — dual bags, drag arrange/remove, empty-sequence win; see [games/tangdou.md](./games/tangdou.md)
+- **Uno Pro** — 2–4p Normal/Hard decks, stackable draws, fog + auto-UNO; see [games/uno.md](./games/uno.md)
 - **军舰棋** — full rules engine, hidden info, multi-seat if needed
 - Additional Bear Resort titles as modules (see [adding-a-game.md](./adding-a-game.md))
 

@@ -317,7 +317,17 @@ export const resign = mutation({
       pendingOffer: null,
       ...clocks,
     });
-    await ctx.db.patch(args.roomId, { status: "finished" });
+    await ctx.db.patch(args.roomId, {
+      status: "finished",
+      pendingRematch: null,
+    });
+    const leaving = await ctx.db
+      .query("players")
+      .withIndex("by_room_and_player", (q) =>
+        q.eq("roomId", args.roomId).eq("playerId", args.playerId),
+      )
+      .unique();
+    if (leaving) await ctx.db.delete(leaving._id);
 
     await ctx.db.insert("goMoves", {
       roomId: args.roomId,
@@ -589,6 +599,22 @@ export const proposeRematch = mutation({
       args.roomId,
       args.playerId,
     );
+    const game = await ctx.db
+      .query("goGames")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .unique();
+    if (game?.endReason === "resign") {
+      throw new Error("Opponent left — rematch unavailable");
+    }
+    const seated = (
+      await ctx.db
+        .query("players")
+        .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+        .collect()
+    ).filter((p) => p.role !== "observer");
+    if (seated.length < 2) {
+      throw new Error("Opponent left — rematch unavailable");
+    }
     if (room.pendingRematch) {
       throw new Error("Rematch already pending");
     }

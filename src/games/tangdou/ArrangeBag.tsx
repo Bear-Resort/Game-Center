@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "@nanostores/react";
-import { ArrowDown } from "lucide-react";
 
 import { t } from "@/lib/i18n";
 import { $language } from "@/lib/states";
@@ -498,16 +497,22 @@ export function ArrangeBag({
         </div>
 
         <div
-          className="flex h-full min-h-0 w-9 flex-col items-center py-1.5 text-primary/75"
+          className="flex h-full min-h-0 w-10 flex-col items-center py-1.5"
           aria-label={t("attackOrder", language)}
           title={t("attackOrder", language)}
         >
-          <span className="shrink-0 px-0.5 pb-0.5 text-center text-[9px] font-medium uppercase tracking-wide text-muted-foreground">
+          <span className="shrink-0 px-0.5 pb-1 text-center text-[9px] font-bold uppercase tracking-wide text-[#3d2412]/90">
             {t("attackOrderShort", language)}
           </span>
-          <div className="flex min-h-0 w-full flex-1 flex-col items-center">
-            <div className="w-px min-h-0 flex-1 bg-primary/35" />
-            <ArrowDown className="size-4 shrink-0 text-primary/70" strokeWidth={2.5} />
+          <div
+            className="flex min-h-0 w-full flex-1 flex-col items-center"
+            aria-hidden
+          >
+            <div className="w-[3px] min-h-0 flex-1 bg-[#3d2412]" />
+            {/* Tip overlaps shaft so the arrow reads as one continuous mark. */}
+            <div
+              className="-mt-[2px] h-0 w-0 shrink-0 border-x-[8px] border-t-[14px] border-x-transparent border-t-[#3d2412]"
+            />
           </div>
         </div>
       </div>

@@ -15,6 +15,8 @@ import type * as goLogic from "../goLogic.js";
 import type * as rooms from "../rooms.js";
 import type * as tangdou from "../tangdou.js";
 import type * as tangdouLogic from "../tangdouLogic.js";
+import type * as uno from "../uno.js";
+import type * as unoLogic from "../unoLogic.js";
 
 import type {
   ApiFromModules,
@@ -30,6 +32,8 @@ declare const fullApi: ApiFromModules<{
   rooms: typeof rooms;
   tangdou: typeof tangdou;
   tangdouLogic: typeof tangdouLogic;
+  uno: typeof uno;
+  unoLogic: typeof unoLogic;
 }>;
 
 /**
