@@ -161,6 +161,42 @@
   }
 }
 
+/* Subtle pop for lobby setting / game suggestions */
+@keyframes suggest-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes suggest-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 2px 8px rgba(245, 158, 11, 0.22),
+      0 0 0 1px rgba(251, 191, 36, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 3px 12px rgba(245, 158, 11, 0.34),
+      0 0 0 1px rgba(251, 191, 36, 0.5);
+  }
+}
+
+.suggest-chip {
+  animation:
+    suggest-pop 0.42s cubic-bezier(0.22, 1.2, 0.36, 1) both,
+    suggest-glow 2.4s ease-in-out 0.42s infinite;
+}
+
 /* Artistic go board: stones centered on line intersections */
 .go-stone-backdrop {
   pointer-events: none;

@@ -367,6 +367,7 @@ export const setColorAssign = mutation({
         colorAssign: args.colorAssign,
       },
       colorFlip: undefined,
+      settingsSuggestion: null,
     });
     return { ok: true as const };
   },
@@ -397,6 +398,7 @@ export const setBoardSize = mutation({
         boardSize: args.boardSize,
         colorAssign: room.settings?.colorAssign ?? "host_black",
       },
+      settingsSuggestion: null,
     });
     return { ok: true as const };
   },
@@ -426,6 +428,7 @@ export const setBagSize = mutation({
         ...room.settings,
         bagSize: args.bagSize,
       },
+      settingsSuggestion: null,
     });
     return { ok: true as const };
   },
@@ -512,6 +515,7 @@ export const setRoomGameType = mutation({
       gameType: args.gameType,
       settings: nextSettings,
       colorFlip: undefined,
+      settingsSuggestion: null,
       lastActiveAt: Date.now(),
     });
     return { ok: true as const };
@@ -562,6 +566,113 @@ export const setUnoSettings = mutation({
         unoDeck,
         unoDeckSize,
       },
+      settingsSuggestion: null,
+    });
+    return { ok: true as const };
+  },
+});
+
+const settingKind = v.union(
+  v.literal("boardSize"),
+  v.literal("colorAssign"),
+  v.literal("bagSize"),
+  v.literal("unoDeck"),
+  v.literal("unoDeckSize"),
+  v.literal("gameType"),
+);
+
+/** Non-host proposes a settings change for the host to apply. */
+export const suggestRoomSetting = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+    kind: settingKind,
+    value: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const playerId = normalizePlayerId(args.playerId);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    if (room.status !== "waiting") throw new Error("Game already started");
+    if (room.hostPlayerId === playerId) {
+      throw new Error("Host changes settings directly");
+    }
+    const member = await ctx.db
+      .query("players")
+      .withIndex("by_room_and_player", (q) =>
+        q.eq("roomId", args.roomId).eq("playerId", playerId),
+      )
+      .unique();
+    if (!member) throw new Error("Not in this room");
+
+    const value = args.value.trim();
+    if (args.kind === "boardSize") {
+      if (room.gameType !== "go") throw new Error("Not a Go room");
+      if (!["9", "13", "19"].includes(value)) {
+        throw new Error("Board size must be 9, 13, or 19");
+      }
+    } else if (args.kind === "colorAssign") {
+      if (room.gameType !== "go") throw new Error("Not a Go room");
+      if (!["host_black", "host_white", "random"].includes(value)) {
+        throw new Error("Invalid color assignment");
+      }
+    } else if (args.kind === "bagSize") {
+      if (room.gameType !== "tangdou") throw new Error("Not a Tangdou room");
+      if (!["10", "15", "20"].includes(value)) {
+        throw new Error("Bag size must be 10, 15, or 20");
+      }
+    } else if (args.kind === "unoDeck") {
+      if (room.gameType !== "uno") throw new Error("Not an Uno room");
+      if (value !== "normal" && value !== "hard") {
+        throw new Error("Invalid Uno deck");
+      }
+    } else if (args.kind === "unoDeckSize") {
+      if (room.gameType !== "uno") throw new Error("Not an Uno room");
+      if (!["50", "100", "200", "inf"].includes(value)) {
+        throw new Error("Invalid Uno deck size");
+      }
+    } else if (args.kind === "gameType") {
+      if (value !== "go" && value !== "tangdou" && value !== "uno") {
+        throw new Error("Game coming soon");
+      }
+    }
+
+    await ctx.db.patch(args.roomId, {
+      settingsSuggestion: {
+        kind: args.kind,
+        value,
+        byPlayerId: playerId,
+        at: Date.now(),
+      },
+      lastActiveAt: Date.now(),
+    });
+    return { ok: true as const };
+  },
+});
+
+/** Host or the suggester dismisses a pending settings suggestion. */
+export const clearSettingsSuggestion = mutation({
+  args: {
+    roomId: v.id("rooms"),
+    playerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const playerId = normalizePlayerId(args.playerId);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    if (room.status !== "waiting") throw new Error("Game already started");
+    const sug = room.settingsSuggestion;
+    if (!sug) return { ok: true as const, skipped: true as const };
+
+    const isHost = room.hostPlayerId === playerId;
+    const isSuggester = sug.byPlayerId === playerId;
+    if (!isHost && !isSuggester) {
+      throw new Error("Only the host or suggester can dismiss");
+    }
+
+    await ctx.db.patch(args.roomId, {
+      settingsSuggestion: null,
+      lastActiveAt: Date.now(),
     });
     return { ok: true as const };
   },

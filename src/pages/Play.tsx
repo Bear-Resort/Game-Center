@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useStore } from "@nanostores/react";
 
@@ -13,6 +13,7 @@ import { friendlyGameError } from "@/lib/gameErrors";
 import { getOrCreatePlayerId } from "@/lib/guest";
 import { t } from "@/lib/i18n";
 import { setLeaveGameHandler } from "@/lib/leaveGuard";
+import { notify } from "@/lib/notices";
 import { goHome, goRoom } from "@/lib/router";
 import { $confirmTap, $language } from "@/lib/states";
 
@@ -21,6 +22,18 @@ const OFFER_TIMEOUT_MS = 15_000;
 export function Play({ code }: { code: string }) {
   const language = useStore($language);
   const data = useQuery(api.rooms.getRoomByCode, { code });
+  const hadRoom = useRef(false);
+
+  useEffect(() => {
+    if (data?.room) {
+      hadRoom.current = true;
+      return;
+    }
+    if (data === null && hadRoom.current) {
+      notify("roomClosedNotice", "error");
+      goHome();
+    }
+  }, [data]);
 
   if (data === undefined) {
     return (

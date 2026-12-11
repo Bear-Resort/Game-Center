@@ -105,6 +105,26 @@ export default defineSchema({
         v.null(),
       ),
     ),
+    /** Non-host suggestion for a lobby setting (host can apply). */
+    settingsSuggestion: v.optional(
+      v.union(
+        v.object({
+          kind: v.union(
+            v.literal("boardSize"),
+            v.literal("colorAssign"),
+            v.literal("bagSize"),
+            v.literal("unoDeck"),
+            v.literal("unoDeckSize"),
+            v.literal("gameType"),
+          ),
+          /** Serialized value, e.g. "19", "host_black", "hard", "inf", "uno". */
+          value: v.string(),
+          byPlayerId: v.string(),
+          at: v.number(),
+        }),
+        v.null(),
+      ),
+    ),
   })
     .index("by_code", ["code"])
     .index("by_status", ["status"]),

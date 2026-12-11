@@ -96,6 +96,10 @@ export function Lobby({ code }: { code: string }) {
   const setBoardSize = useMutation(api.rooms.setBoardSize);
   const setBagSize = useMutation(api.rooms.setBagSize);
   const setUnoSettings = useMutation(api.rooms.setUnoSettings);
+  const suggestRoomSetting = useMutation(api.rooms.suggestRoomSetting);
+  const clearSettingsSuggestion = useMutation(
+    api.rooms.clearSettingsSuggestion,
+  );
   const setRoomGameType = useMutation(api.rooms.setRoomGameType);
   const joinRoom = useMutation(api.rooms.joinRoom);
   const leaveRoom = useMutation(api.rooms.leaveRoom);
@@ -104,10 +108,21 @@ export function Lobby({ code }: { code: string }) {
   const makeObserver = useMutation(api.rooms.makeObserver);
   const makePlayer = useMutation(api.rooms.makePlayer);
   const touchPresence = useMutation(api.rooms.touchPresence);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [observersOpen, setObserversOpen] = useState(false);
+  const [suggestPrompt, setSuggestPrompt] = useState<{
+    kind:
+      | "boardSize"
+      | "colorAssign"
+      | "bagSize"
+      | "unoDeck"
+      | "unoDeckSize"
+      | "gameType";
+    value: string;
+    label: string;
+  } | null>(null);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [flip, setFlip] = useState<{
     result: "black" | "white";
@@ -231,21 +246,29 @@ export function Lobby({ code }: { code: string }) {
     setRemovedIds((prev) => prev.filter((id) => seatedIds.has(id)));
   }, [data?.players]);
 
-  // Redirect home if kicked or room closed after having been in the room.
+  // Redirect home if kicked or room closed/idle-dissolved after being in it.
+  // Always send seated players home (including host) — leavingRef only
+  // suppresses the "room closed" toast when they left on purpose.
   useEffect(() => {
-    if (data === null && wasSeated.current && !leavingRef.current) {
-      notify("roomClosedNotice", "error");
+    if (data === undefined) return;
+    if (data === null) {
+      if (!wasSeated.current) return;
+      if (!leavingRef.current) {
+        notify("roomClosedNotice", "error");
+      }
       goHome();
       return;
     }
-    if (!data?.room || data.room.status !== "waiting") return;
+    if (!data.room) return;
     const inRoom =
+      data.room.hostPlayerId === playerId ||
       data.players.some((p) => p.playerId === playerId) ||
       (data.observers?.some((p) => p.playerId === playerId) ?? false);
     if (inRoom) {
       wasSeated.current = true;
-      return;
     }
+    if (data.room.status !== "waiting") return;
+    if (inRoom) return;
     if (wasSeated.current && !leavingRef.current) {
       notify("kicked", "error");
       goHome();
@@ -295,6 +318,9 @@ export function Lobby({ code }: { code: string }) {
     | 200
     | "inf";
   const unoSeatCap = 4;
+  const names = new Map(
+    [...players, ...observers].map((p) => [p.playerId, p.displayName]),
+  );
 
   const preview =
     room.gameType !== "go" || assign === "random"
@@ -398,6 +424,104 @@ export function Lobby({ code }: { code: string }) {
     }
   }
 
+  type SuggestKind =
+    | "boardSize"
+    | "colorAssign"
+    | "bagSize"
+    | "unoDeck"
+    | "unoDeckSize"
+    | "gameType";
+
+  function requestSuggest(kind: SuggestKind, value: string, label: string) {
+    if (isHost || room.status !== "waiting") return;
+    setSuggestPrompt({ kind, value, label });
+  }
+
+  async function confirmSuggest() {
+    if (!suggestPrompt) return;
+    const pending = suggestPrompt;
+    setSuggestPrompt(null);
+    setBusy(true);
+    setError(null);
+    try {
+      await suggestRoomSetting({
+        roomId: room._id,
+        playerId,
+        kind: pending.kind,
+        value: pending.value,
+      });
+    } catch (e) {
+      setError(friendlyError(e, language));
+    }
+    setBusy(false);
+  }
+
+  function isSuggestedSetting(kind: SuggestKind, value: string) {
+    const sug = room.settingsSuggestion;
+    return !!sug && sug.kind === kind && sug.value === value;
+  }
+
+  function settingBtnClass(kind: SuggestKind, value: string) {
+    return cn(
+      isSuggestedSetting(kind, value) &&
+        "ring-2 ring-amber-400 ring-offset-2 ring-offset-card shadow-[0_0_0_1px_rgba(251,191,36,0.45)]",
+    );
+  }
+
+  async function dismissSuggestion() {
+    setBusy(true);
+    setError(null);
+    try {
+      await clearSettingsSuggestion({ roomId: room._id, playerId });
+    } catch (e) {
+      setError(friendlyError(e, language));
+    }
+    setBusy(false);
+  }
+
+  function suggestionBubble(kind: SuggestKind, value: string) {
+    if (!isSuggestedSetting(kind, value) || !room.settingsSuggestion) {
+      return null;
+    }
+    const sug = room.settingsSuggestion;
+    const name = names.get(sug.byPlayerId) ?? sug.byPlayerId;
+    const canDismiss =
+      isHost || sug.byPlayerId === playerId;
+    return (
+      <span
+        className="absolute left-1/2 top-[calc(100%+6px)] z-10 -translate-x-1/2"
+        role="status"
+      >
+        <span className="suggest-chip relative flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-400/80 bg-amber-50 py-0.5 pl-2 pr-0.5 text-[10px] font-semibold leading-none text-amber-950 dark:bg-amber-950/90 dark:text-amber-50">
+          <span
+            aria-hidden
+            className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rotate-45 border-l border-t border-amber-400/80 bg-amber-50 dark:bg-amber-950/90"
+          />
+          <span className="pr-0.5">
+            {t("suggestedBy", language).replace("{name}", name)}
+          </span>
+          {canDismiss ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-amber-800/80 transition hover:bg-amber-200/80 hover:text-amber-950 disabled:opacity-50 dark:text-amber-100/80 dark:hover:bg-amber-800/80"
+              aria-label={t("dismissSuggestion", language)}
+              title={t("dismissSuggestion", language)}
+              onClick={(e) => {
+                e.stopPropagation();
+                void dismissSuggestion();
+              }}
+            >
+              <span aria-hidden className="text-[11px] leading-none">
+                ×
+              </span>
+            </button>
+          ) : null}
+        </span>
+      </span>
+    );
+  }
+
   async function onStart() {
     setBusy(true);
     setError(null);
@@ -422,11 +546,18 @@ export function Lobby({ code }: { code: string }) {
     }
   }
 
-  async function copyCode() {
+  function roomInviteUrl() {
+    const base = (import.meta.env.BASE_URL.replace(/\/$/, "") || "") as string;
+    return `${window.location.origin}${base}/room/${room.code}`;
+  }
+
+  async function copyInvite(kind: "code" | "link") {
     try {
-      await navigator.clipboard.writeText(room.code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      await navigator.clipboard.writeText(
+        kind === "link" ? roomInviteUrl() : room.code,
+      );
+      setCopied(kind);
+      window.setTimeout(() => setCopied(null), 1500);
     } catch {
       setError(t("errorGeneric", language));
     }
@@ -516,8 +647,19 @@ export function Lobby({ code }: { code: string }) {
             <span className="rounded-lg border bg-secondary px-4 py-2 font-mono text-2xl tracking-[0.3em] text-secondary-foreground">
               {room.code}
             </span>
-            <Button type="button" variant="chrome" onClick={() => void copyCode()}>
-              {copied ? t("copied", language) : t("copyCode", language)}
+            <Button
+              type="button"
+              variant="chrome"
+              onClick={() => void copyInvite("code")}
+            >
+              {copied === "code" ? t("copied", language) : t("copyCode", language)}
+            </Button>
+            <Button
+              type="button"
+              variant="chrome"
+              onClick={() => void copyInvite("link")}
+            >
+              {copied === "link" ? t("copied", language) : t("copyLink", language)}
             </Button>
           </div>
         </div>
@@ -880,107 +1022,170 @@ export function Lobby({ code }: { code: string }) {
 
       <Card className="mt-4 mb-6">
         <CardContent className="space-y-4 p-4 sm:p-5">
-          {room.gameType === "go" && isHost && room.status === "waiting" ? (
+          {room.gameType === "go" && room.status === "waiting" ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <div className="text-sm font-medium">{t("boardSize", language)}</div>
-                <div className="flex flex-wrap gap-2">
-                  {([9, 13, 19] as const).map((size) => (
-                    <Button
-                      key={size}
-                      type="button"
-                      size="sm"
-                      variant={boardSize === size ? "default" : "outline"}
-                      onClick={() => void onBoardSize(size)}
-                    >
-                      {size}×{size}
-                    </Button>
-                  ))}
+                <div className="flex flex-wrap items-start gap-x-2 gap-y-6">
+                  {([9, 13, 19] as const).map((size) => {
+                    const value = String(size);
+                    const label = `${size}×${size}`;
+                    const selected = boardSize === size;
+                    return (
+                      <div key={size} className="relative inline-flex">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selected ? "default" : "outline"}
+                          className={settingBtnClass("boardSize", value)}
+                          disabled={busy || (isHost ? false : selected)}
+                          onClick={() => {
+                            if (isHost) void onBoardSize(size);
+                            else if (!selected)
+                              requestSuggest("boardSize", value, label);
+                          }}
+                        >
+                          {label}
+                        </Button>
+                        {suggestionBubble("boardSize", value)}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               <div className="space-y-2">
                 <div className="text-sm font-medium">{t("colorAssign", language)}</div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-start gap-x-2 gap-y-6">
                   {(
                     [
                       ["host_black", "hostBlack"],
                       ["host_white", "hostWhite"],
                       ["random", "randomColor"],
                     ] as const
-                  ).map(([value, labelKey]) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      size="sm"
-                      variant={assign === value ? "default" : "outline"}
-                      onClick={() => void onAssign(value)}
-                    >
-                      {t(labelKey, language)}
-                    </Button>
-                  ))}
+                  ).map(([value, labelKey]) => {
+                    const label = t(labelKey, language);
+                    const selected = assign === value;
+                    return (
+                      <div key={value} className="relative inline-flex">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selected ? "default" : "outline"}
+                          className={settingBtnClass("colorAssign", value)}
+                          disabled={busy || (isHost ? false : selected)}
+                          onClick={() => {
+                            if (isHost) void onAssign(value);
+                            else if (!selected)
+                              requestSuggest("colorAssign", value, label);
+                          }}
+                        >
+                          {label}
+                        </Button>
+                        {suggestionBubble("colorAssign", value)}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
           ) : null}
 
-          {room.gameType === "tangdou" && isHost && room.status === "waiting" ? (
+          {room.gameType === "tangdou" && room.status === "waiting" ? (
             <div className="space-y-2">
               <div className="text-sm font-medium">{t("bagSize", language)}</div>
-              <div className="flex flex-wrap gap-2">
-                {([10, 15, 20] as const).map((size) => (
-                  <Button
-                    key={size}
-                    type="button"
-                    size="sm"
-                    variant={bagSize === size ? "default" : "outline"}
-                    onClick={() => void onBagSize(size)}
-                  >
-                    {size}
-                  </Button>
-                ))}
+              <div className="flex flex-wrap items-start gap-x-2 gap-y-6">
+                {([10, 15, 20] as const).map((size) => {
+                  const value = String(size);
+                  const selected = bagSize === size;
+                  return (
+                    <div key={size} className="relative inline-flex">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={selected ? "default" : "outline"}
+                        className={settingBtnClass("bagSize", value)}
+                        disabled={busy || (isHost ? false : selected)}
+                        onClick={() => {
+                          if (isHost) void onBagSize(size);
+                          else if (!selected)
+                            requestSuggest("bagSize", value, value);
+                        }}
+                      >
+                        {size}
+                      </Button>
+                      {suggestionBubble("bagSize", value)}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : null}
 
-          {room.gameType === "uno" && isHost && room.status === "waiting" ? (
+          {room.gameType === "uno" && room.status === "waiting" ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <div className="text-sm font-medium">{t("unoDeck", language)}</div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={unoDeck === "normal" ? "default" : "outline"}
-                    onClick={() => void onUnoSettings({ unoDeck: "normal" })}
-                  >
-                    {t("unoDeckNormal", language)}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={unoDeck === "hard" ? "default" : "outline"}
-                    onClick={() => void onUnoSettings({ unoDeck: "hard" })}
-                  >
-                    {t("unoDeckHard", language)}
-                  </Button>
+                <div className="flex flex-wrap items-start gap-x-2 gap-y-6">
+                  {(
+                    [
+                      ["normal", "unoDeckNormal"],
+                      ["hard", "unoDeckHard"],
+                    ] as const
+                  ).map(([value, labelKey]) => {
+                    const label = t(labelKey, language);
+                    const selected = unoDeck === value;
+                    return (
+                      <div key={value} className="relative inline-flex">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selected ? "default" : "outline"}
+                          className={settingBtnClass("unoDeck", value)}
+                          disabled={busy || (isHost ? false : selected)}
+                          onClick={() => {
+                            if (isHost) void onUnoSettings({ unoDeck: value });
+                            else if (!selected)
+                              requestSuggest("unoDeck", value, label);
+                          }}
+                        >
+                          {label}
+                        </Button>
+                        {suggestionBubble("unoDeck", value)}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               <div className="space-y-2">
                 <div className="text-sm font-medium">
                   {t("unoDeckSize", language)}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {([50, 100, 200, "inf"] as const).map((n) => (
-                    <Button
-                      key={String(n)}
-                      type="button"
-                      size="sm"
-                      variant={unoDeckSize === n ? "default" : "outline"}
-                      onClick={() => void onUnoSettings({ unoDeckSize: n })}
-                    >
-                      {n === "inf" ? t("unoDeckSizeInf", language) : n}
-                    </Button>
-                  ))}
+                <div className="flex flex-wrap items-start gap-x-2 gap-y-6">
+                  {([50, 100, 200, "inf"] as const).map((n) => {
+                    const value = String(n);
+                    const label =
+                      n === "inf" ? t("unoDeckSizeInf", language) : value;
+                    const selected = unoDeckSize === n;
+                    return (
+                      <div key={value} className="relative inline-flex">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selected ? "default" : "outline"}
+                          className={settingBtnClass("unoDeckSize", value)}
+                          disabled={busy || (isHost ? false : selected)}
+                          onClick={() => {
+                            if (isHost) void onUnoSettings({ unoDeckSize: n });
+                            else if (!selected)
+                              requestSuggest("unoDeckSize", value, label);
+                          }}
+                        >
+                          {label}
+                        </Button>
+                        {suggestionBubble("unoDeckSize", value)}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -992,7 +1197,13 @@ export function Lobby({ code }: { code: string }) {
             </p>
           ) : null}
 
-          {!isHost && room.status === "waiting" ? (
+          {!isHost &&
+          room.status === "waiting" &&
+          room.gameType !== "unset" ? (
+            <p className="text-sm text-muted-foreground">
+              {t("settingsReadOnlyHint", language)} · {t("onlyHostStarts", language)}
+            </p>
+          ) : !isHost && room.status === "waiting" ? (
             <p className="text-sm text-muted-foreground">
               {t("onlyHostStarts", language)}
             </p>
@@ -1006,6 +1217,40 @@ export function Lobby({ code }: { code: string }) {
         </CardContent>
       </Card>
 
+      <Dialog
+        open={!!suggestPrompt}
+        onOpenChange={(open) => {
+          if (!open) setSuggestPrompt(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("suggestChangeTitle", language)}</DialogTitle>
+            <DialogDescription>
+              {suggestPrompt
+                ? `${suggestPrompt.label} — ${t("suggestChangeWarn", language)}`
+                : t("suggestChangeWarn", language)}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSuggestPrompt(null)}
+            >
+              {t("cancel", language)}
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void confirmSuggest()}
+            >
+              {t("suggestChange", language)}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       </main>
 
       {room.status === "waiting" ? (
@@ -1013,49 +1258,67 @@ export function Lobby({ code }: { code: string }) {
           <div className="pointer-events-auto w-full max-w-4xl overflow-hidden rounded-t-2xl border border-b-0 border-border/80 bg-card/95 shadow-[0_-12px_40px_rgba(0,0,0,0.18)] backdrop-blur-md sm:rounded-2xl sm:border-b sm:mb-2">
             <div className="border-b border-border/60 px-3 py-1.5">
               <p className="text-[11px] font-medium text-muted-foreground">
-                {isHost ? t("pickGameHint", language) : t("pickGame", language)}
+                {isHost
+                  ? t("pickGameHint", language)
+                  : t("suggestGameHint", language)}
               </p>
             </div>
-            <div className="flex gap-2.5 overflow-x-auto px-3 py-3 [scrollbar-width:thin]">
+            <div className="flex gap-2.5 overflow-x-auto px-3 py-3 pb-7 [scrollbar-width:thin]">
               {LOBBY_GAMES.map((game) => {
                 const selected = room.gameType === game.id;
+                const suggested = isSuggestedSetting("gameType", game.id);
                 const Icon = game.Icon;
+                const label = t(game.titleKey, language);
+                const canSuggest =
+                  !isHost && game.ready && !selected && !busy;
+                const canPick = isHost && game.ready && !busy;
                 return (
-                  <button
-                    key={game.id}
-                    type="button"
-                    disabled={!isHost || busy || !game.ready}
-                    onClick={() => void onPickGame(game.id)}
-                    className={cn(
-                      "relative isolate flex h-[5.75rem] w-40 shrink-0 flex-col justify-end overflow-hidden rounded-xl border px-3 pb-2.5 pt-2 text-left transition",
-                      selected
-                        ? "border-primary ring-2 ring-primary/30"
-                        : "border-border/70",
-                      isHost && game.ready
-                        ? "hover:border-primary/60"
-                        : "opacity-75",
-                      !game.ready && "cursor-not-allowed",
-                    )}
-                  >
-                    <div className="absolute inset-0 z-0">
-                      {game.backdrop}
-                      <div
-                        className="absolute inset-0 bg-gradient-to-r from-card via-card/75 to-card/25"
-                        aria-hidden
-                      />
-                    </div>
-                    <div className="relative z-10 flex items-center gap-2">
-                      <span className="flex size-7 items-center justify-center rounded-full bg-background/85 text-primary shadow-sm backdrop-blur-[1px]">
-                        <Icon className="size-3.5" />
+                  <div key={game.id} className="relative shrink-0">
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        !game.ready ||
+                        (isHost ? false : selected || !game.ready)
+                      }
+                      onClick={() => {
+                        if (canPick) void onPickGame(game.id);
+                        else if (canSuggest)
+                          requestSuggest("gameType", game.id, label);
+                      }}
+                      className={cn(
+                        "relative isolate flex h-[5.75rem] w-40 flex-col justify-end overflow-hidden rounded-xl border px-3 pb-2.5 pt-2 text-left transition",
+                        selected
+                          ? "border-primary ring-2 ring-primary/30"
+                          : "border-border/70",
+                        suggested &&
+                          "ring-2 ring-amber-400 ring-offset-2 ring-offset-card shadow-[0_0_0_1px_rgba(251,191,36,0.45)]",
+                        (canPick || canSuggest) && "hover:border-primary/60",
+                        !game.ready && "cursor-not-allowed opacity-75",
+                        !isHost && selected && "opacity-75",
+                      )}
+                    >
+                      <div className="absolute inset-0 z-0">
+                        {game.backdrop}
+                        <div
+                          className="absolute inset-0 bg-gradient-to-r from-card via-card/75 to-card/25"
+                          aria-hidden
+                        />
+                      </div>
+                      <div className="relative z-10 flex items-center gap-2">
+                        <span className="flex size-7 items-center justify-center rounded-full bg-background/85 text-primary shadow-sm backdrop-blur-[1px]">
+                          <Icon className="size-3.5" />
+                        </span>
+                        <span className="font-display text-sm font-semibold">
+                          {label}
+                        </span>
+                      </div>
+                      <span className="relative z-10 mt-1 line-clamp-1 text-[11px] leading-snug text-muted-foreground">
+                        {t(game.descKey, language)}
                       </span>
-                      <span className="font-display text-sm font-semibold">
-                        {t(game.titleKey, language)}
-                      </span>
-                    </div>
-                    <span className="relative z-10 mt-1 line-clamp-1 text-[11px] leading-snug text-muted-foreground">
-                      {t(game.descKey, language)}
-                    </span>
-                  </button>
+                    </button>
+                    {suggestionBubble("gameType", game.id)}
+                  </div>
                 );
               })}
             </div>
